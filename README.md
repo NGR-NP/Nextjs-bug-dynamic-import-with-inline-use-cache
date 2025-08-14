@@ -1,36 +1,140 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+## Bug Report: `next/dynamic` with inline `"use cache"`
 
-## Getting Started
+This repository reproduces a error in Next.js when using `next/dynamic` to import a component that contains an inline function annotated with `"use cache"`.
 
-First, run the development server:
+**Next.js version:** `15.4.2-canary.46` (Turbopack)
+
+### Problem Description
+
+The application uses a dynamic route `[device]` and a corresponding layout `src/app/[device]/layout.tsx`. This layout determines the device type from headers and dynamically renders either a `<WebHeader>` or a `<MobileHeader>` using `next/dynamic`.
+
+Both header components (`src/app/components/headers/web.tsx` and `mobile.tsx`) are Server Components that contain an async function `getData` which is annotated with `"use cache"`.
+
+When dynamically importing a component that contains a `"use cache"` function, the app fails in **development mode** with a `"It is not allowed to define inline 'use cache'..."` error.
+
+The same code works fine when built for **production** (`next build && next start`).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+# dev mode: fails
 pnpm dev
-# or
-bun dev
+
+# prod mode: works fine
+pnpm build && pnpm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Environment:**
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- **Next.js version:** 15.4.2-canary.46
+- **Node.js version:** _v22.15.0_
+- **Package manager:** pnpm
+- **OS:** _Fedora Linux 42 (Workstation Edition)_
+- **Turbopack:** Enabled
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+### Steps to Reproduce
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1.  Install dependencies with `pnpm install`.
+2.  Run the development server with `pnpm dev`.
+3.  The dev will throw Error with the following error.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Project structure:
 
-## Deploy on Vercel
+```
+src/
+├── app
+│   ├── components
+│   │   └── headers
+│   │       ├── mobile.tsx
+│   │       └── web.tsx
+│   ├── [device]
+│   │   ├── layout.tsx
+│   │   └── page.tsx
+│   ├── favicon.ico
+│   ├── globals.css
+│   └── layout.tsx
+├── constants
+│   └── index.ts
+├── lib
+│   └── wait.ts
+├── middleware.ts
+└── types
+    └── TypeLocal.ts
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Error Message
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+**Error (dev mode only):**
+
+```
+## Error Type
+Dev Error
+
+## Error Message
+Ecmascript file had an error
+
+## Dev Output
+./src/app/components/headers/mobile.tsx:5:3
+Ecmascript file had an error
+
+  3 | import { unstable_cacheLife as cacheLife } from 'next/cache'
+  4 | const getData = async () => {
+> 5 |   "use cache";
+    |   ^^^^^^^^^^^
+  6 |   cacheLife('twentySec')
+  7 |   console.log("getting data mobile-----")
+  8 |   await wait();
+
+It is not allowed to define inline "use cache" annotated functions in Client Components. To use "use cache" functions in a Client Component, you can either export them from a separate file with "use cache" or "use server" at the top, or pass them down through props from a Server Component.
+
+Import trace:
+  Server Component:
+    ./src/app/components/headers/mobile.tsx
+    ./src/app/[device]/layout.tsx
+```
+
+---
+
+**Expected Behavior:**
+Dynamic imports of components containing `"use cache"` functions should behave the same in dev and prod, or the dev-mode restriction should be documented.
+
+---
+
+### Workaround
+
+The error is avoided if the components are imported statically instead of using `next/dynamic`.
+
+For example, changing `src/app/[device]/layout.tsx` to use a standard import works correctly:
+
+```tsx
+import dynamic from "next/dynamic";
+import { Suspense } from "react";
+import { constDevice } from "@/constants";
+// const MobileHeader = dynamic(() => import("../components/headers/mobile"));
+// const WebHeader = dynamic(() => import("../components/headers/web"));
+
+import MobileHeader from "../components/headers/mobile";
+import WebHeader from "../components/headers/web";
+
+
+interface MainLayoutProps {
+  children: React.ReactNode;
+  params: Promise<{ device: string }>;
+}
+export default async function MainLayout({
+  children,
+  params,
+}: MainLayoutProps) {
+  const { device } = await params as {device:TypeDevice}
+  return (
+    <>
+      <Suspense>
+        {device == constDevice.mobile ? <MobileHeader /> : <WebHeader />}
+      </Suspense>
+      {children}
+    </>
+  );
+}
+```

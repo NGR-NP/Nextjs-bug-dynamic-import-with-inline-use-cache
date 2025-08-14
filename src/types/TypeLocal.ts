@@ -1,0 +1,1 @@
+type TypeDevice = "web" | "mobile"
