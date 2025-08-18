@@ -1,3 +1,5 @@
+[issues](https://github.com/vercel/next.js/issues/82650#issuecomment-3190011670)
+
 ## Bug Report: `next/dynamic` with inline `"use cache"`
 
 This repository reproduces a error in Next.js when using `next/dynamic` to import a component that contains an inline function annotated with `"use cache"`.
